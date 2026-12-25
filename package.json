@@ -1,0 +1,14 @@
+{
+  "name": "budgetguard-live",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node tests/guard.test.mjs" },
+  "dependencies": { "@sentry/browser": "^8.0.0", "convex": "^1.0.0" }
+}
+
+
+
+
+
+
+
