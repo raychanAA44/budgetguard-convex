@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>BudgetGuard Live</title>
+<h1>BudgetGuard Live</h1>
+<p>Many agents, one shared budget cap. Every spend check is judged against the <b>cumulative</b> ledger; no cap set means BLOCK, never unlimited.</p>
+<p id="mode">Mode: local demo (Convex/Sentry not configured on this page yet).</p>
+<label>Amount $ <input id="amt" type="number" value="300"></label>
+<label>Cap $ <input id="cap" type="number" value="1000"></label>
+<label>Tool <input id="tool" value="search"></label>
+<button id="go">Check spend</button>
+<pre id="out"></pre>
+<ul id="history"></ul>
+<script>window.BUDGETGUARD = { convexUrl: "https://ideal-ibis-51.convex.cloud", sentryDsn: "" };</script>
+<script type="module">
+import { evaluateSpend } from "./src/guard.js";
+const $ = id => document.getElementById(id);
+let spentSoFar = 0, convex = null, sentry = null;
+let cfg = window.BUDGETGUARD || {};
+if (!cfg.convexUrl && !cfg.sentryDsn) { try { cfg = (await import("./config.js")).default || {}; } catch { cfg = {}; } }
+if (cfg.sentryDsn) { sentry = await import("https://esm.sh/@sentry/browser@8"); sentry.init({ dsn: cfg.sentryDsn }); }
+if (cfg.convexUrl) { const { ConvexClient } = await import("https://esm.sh/convex@1/browser"); convex = new ConvexClient(cfg.convexUrl); $("mode").textContent = "Mode: live — Convex shared ledger connected."; convex.onUpdate("checks:recent", {}, rows => { $("history").replaceChildren(...rows.map(r => { const li = document.createElement("li"); li.textContent = `${r.verdict} $${r.amount} via ${r.tool} (${r.reason})`; return li; })); }); }
+$("go").onclick = async () => { const rawAmt = $("amt").value, rawCap = $("cap").value; const amount = rawAmt === "" ? NaN : +rawAmt; const cap = rawCap === "" ? null : +rawCap; const tool = $("tool").value.trim(); let r; if (!Number.isFinite(amount) || (cap !== null && !Number.isFinite(cap))) { r = evaluateSpend({ amount, cap, tool, allowlist: ["search","fetch","summarize","demo"], spentSoFar }); } else if (convex) { r = await convex.mutation("checks:record", { amount, cap, tool }); } else { r = evaluateSpend({ amount, cap, tool, allowlist: ["search","fetch","summarize","demo"], spentSoFar }); if (r.verdict === "PASS") spentSoFar += amount; const li = document.createElement("li"); li.textContent = `${r.verdict} $${amount} via ${tool} (${r.reason}) — spent $${spentSoFar}`; $("history").prepend(li); } if (sentry && r.verdict === "BLOCK") { sentry.captureMessage(`BudgetGuard BLOCK: ${r.reason}`, "warning"); await sentry.flush(3000); } $("out").textContent = JSON.stringify(r, null, 2); };
+</script>
