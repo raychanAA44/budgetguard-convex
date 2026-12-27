@@ -1,3 +1,1 @@
-// Public client config for the live demo. Convex deployment URL is a
-// public client endpoint (no secret); Sentry DSN intentionally omitted.
-export default { convexUrl: "https://ideal-ibis-51.convex.cloud" };
+window.BUDGETGUARD={convexUrl:"https://ideal-ibis-51.convex.cloud",sentryDsn:"https://c7c36d1b6b4d5a4aa0b0fa3a7b9e4d36@o4510448120954880.ingest.us.sentry.io/4510448120954881"};
