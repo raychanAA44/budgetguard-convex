@@ -1,23 +1,90 @@
-<!doctype html>
-<meta charset="utf-8">
-<title>BudgetGuard Live</title>
+<!doctype html><meta charset="utf-8"><title>BudgetGuard Live</title>
 <h1>BudgetGuard Live</h1>
-<p>Many agents, one shared budget cap. Every spend check is judged against the <b>cumulative</b> ledger; no cap set means BLOCK, never unlimited.</p>
-<p id="mode">Mode: local demo (Convex/Sentry not configured on this page yet).</p>
+<p>Many agents, one shared budget cap. Every spend check is judged against
+the <b>cumulative</b> ledger; no cap set means BLOCK, never unlimited.</p>
+<p id="mode">Mode: local demo.</p>
 <label>Amount $ <input id="amt" type="number" value="300"></label>
 <label>Cap $ <input id="cap" type="number" value="1000"></label>
 <label>Tool <input id="tool" value="search"></label>
 <button id="go">Check spend</button>
 <pre id="out"></pre>
 <ul id="history"></ul>
-<script>window.BUDGETGUARD = { convexUrl: "https://ideal-ibis-51.convex.cloud", sentryDsn: "https://ab0ff19d4bb5b61faa96cf454fdeff11@o4512617788997632.ingest.us.sentry.io/4512660697710592" };</script>
 <script type="module">
 import { evaluateSpend } from "./src/guard.js";
 const $ = id => document.getElementById(id);
 let spentSoFar = 0, convex = null, sentry = null;
-let cfg = window.BUDGETGUARD || {};
-if (!cfg.convexUrl && !cfg.sentryDsn) { try { cfg = (await import("./config.js")).default || {}; } catch { cfg = {}; } }
-if (cfg.sentryDsn) { sentry = await import("https://esm.sh/@sentry/browser@8"); sentry.init({ dsn: cfg.sentryDsn }); }
-if (cfg.convexUrl) { const { ConvexClient } = await import("https://esm.sh/convex@1/browser"); convex = new ConvexClient(cfg.convexUrl); $("mode").textContent = "Mode: live — Convex shared ledger connected."; convex.onUpdate("checks:recent", {}, rows => { $("history").replaceChildren(...rows.map(r => { const li = document.createElement("li"); li.textContent = `${r.verdict} $${r.amount} via ${r.tool} (${r.reason})`; return li; })); }); }
-$("go").onclick = async () => { const rawAmt = $("amt").value, rawCap = $("cap").value; const amount = rawAmt === "" ? NaN : +rawAmt; const cap = rawCap === "" ? null : +rawCap; const tool = $("tool").value.trim(); let r; if (!Number.isFinite(amount) || (cap !== null && !Number.isFinite(cap))) { r = evaluateSpend({ amount, cap, tool, allowlist: ["search","fetch","summarize","demo"], spentSoFar }); } else if (convex) { r = await convex.mutation("checks:record", { amount, cap, tool }); } else { r = evaluateSpend({ amount, cap, tool, allowlist: ["search","fetch","summarize","demo"], spentSoFar }); if (r.verdict === "PASS") spentSoFar += amount; const li = document.createElement("li"); li.textContent = `${r.verdict} $${amount} via ${tool} (${r.reason}) — spent $${spentSoFar}`; $("history").prepend(li); } if (sentry && r.verdict === "BLOCK") { sentry.captureMessage(`BudgetGuard BLOCK: ${r.reason}`, "warning"); await sentry.flush(3000); } $("out").textContent = JSON.stringify(r, null, 2); };
+
+// Real partner wiring, activated only by deploy-time config (never hardcoded).
+// Injection slot, in priority order:
+//   1. window.BUDGETGUARD = { convexUrl: "https://….convex.cloud", sentryDsn: "https://…" }
+//   2. ./config.js (committed on GitHub Pages — it holds only public
+//      client identifiers, convexUrl + browser Sentry DSN; copied from
+//      config.example.js at deploy time, never any secret)
+// Merge both slots field-by-field: injecting only convexUrl must not
+// shadow a sentryDsn that lives in config.js (and vice versa).
+let cfg = { ...(window.BUDGETGUARD || {}) };
+if (!cfg.convexUrl || !cfg.sentryDsn) {
+  try {
+    const fileCfg = (await import("./config.js")).default || {};
+    cfg = { ...fileCfg, ...Object.fromEntries(
+      Object.entries(cfg).filter(([, v]) => v)) };
+  } catch { /* no config.js: local demo */ }
+}
+// Partner init must never kill the page: a failed CDN import or a bad
+// DSN/URL degrades to local demo instead of leaving a dead button.
+// Note: a browser Sentry DSN is a public client key (it ships in every
+// visitor's page by design), so it may live in the committed config.js
+// served by GitHub Pages; the previous gitignore-only injection slot
+// meant Pages could never serve it, so Sentry silently never started.
+if (cfg.sentryDsn) {
+  try {
+    sentry = await import("https://esm.sh/@sentry/browser@8");
+    sentry.init({ dsn: cfg.sentryDsn, tracesSampleRate: 0 });
+  } catch { sentry = null; }
+}
+if (cfg.convexUrl) {
+  try {
+    const { ConvexClient } = await import("https://esm.sh/convex@1/browser");
+    convex = new ConvexClient(cfg.convexUrl);
+  } catch { convex = null; }
+}
+if (convex) {
+  convex.onUpdate("checks:recent", {}, rows => {
+    $("history").replaceChildren(...rows.map(r => {
+      const li = document.createElement("li");
+      li.textContent = `${r.verdict} $${r.amount} via ${r.tool} (${r.reason})`;
+      return li;
+    }));
+  });
+}
+$("mode").textContent = convex
+  ? `Mode: live — Convex shared ledger connected${sentry ? " + Sentry BLOCK events on" : ""}.`
+  : `Mode: local demo${sentry ? " (Sentry BLOCK events on)" : ""}.`;
+$("go").onclick = async () => {
+  const rawAmt = $("amt").value, rawCap = $("cap").value;
+  const amount = rawAmt === "" ? NaN : +rawAmt;      // empty amount = invalid, not $0 PASS
+  const cap = rawCap === "" ? null : +rawCap;        // empty cap = BLOCK, never unlimited
+  const tool = $("tool").value.trim();
+  let r;
+  if (!Number.isFinite(amount) || (cap !== null && !Number.isFinite(cap))) {
+    r = evaluateSpend({ amount, cap, tool, allowlist: ["search","fetch","summarize","demo"], spentSoFar });
+  } else if (convex) {
+    r = await convex.mutation("checks:record", { amount, cap, tool });
+  } else {
+    r = evaluateSpend({ amount, cap, tool, allowlist: ["search","fetch","summarize","demo"], spentSoFar });
+    if (r.verdict === "PASS") spentSoFar += amount;
+    const li = document.createElement("li");
+    li.textContent = `${r.verdict} $${amount} via ${tool} (${r.reason}) — spent $${spentSoFar}`;
+    $("history").prepend(li);
+  }
+  if (sentry && r.verdict === "BLOCK") {
+    try {
+      sentry.captureMessage(`BudgetGuard BLOCK: ${r.reason}`, {
+        level: "warning",
+        extra: { reason: r.reason, tool, amount, cap },
+      });
+    } catch { /* telemetry must never break the check */ }
+  }
+  $("out").textContent = JSON.stringify(r, null, 2);
+};
 </script>
