@@ -1,2 +1,1 @@
-window.BUDGETGUARD={convexUrl:"https://ideal-ibis-51.convex.cloud",sentryDsn:"https://c7c36d1b6b4d5a4aa0b0fa3a7b9e4d36@o4510448120954880.ingest.us.sentry.io/4510448120954881"};
-export default window.BUDGETGUARD;
+window.BUDGETGUARD={convexUrl:"https://ideal-ibis-51.convex.cloud",sentryDsn:"https://ab0ff07b2ffbd0ac5fc2ba5a83b48a47@o4512617788997632.ingest.us.sentry.io/4512660697710592"};export default window.BUDGETGUARD;
